@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.egg-info/
+*.db
+*.db-*
+*.sqlite*
+.pytest_cache/
+.ruff_cache/
+tests/
+keycloak/
+compose.yaml
+PLAN.md

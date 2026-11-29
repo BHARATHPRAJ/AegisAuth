@@ -17,10 +17,12 @@ def test_one_page_simulation_login_welcome_and_logout() -> None:
         assert page.locator("#panel-dashboard").is_visible()
         assert page.locator("#panel-simulation").is_visible()
 
-        page.get_by_role("link", name="Risk lab").click()
-        page.get_by_role("button", name="Headless script").click()
-        page.get_by_role("button", name="Evaluate scenario").click()
-        page.get_by_role("heading", name="Block this browser request").wait_for()
+        page.get_by_role("link", name="Try it").click()
+        page.get_by_role("button", name="Bot script").click()
+        page.get_by_role("button", name="Check this visitor").click()
+        page.get_by_role("heading", name="Caught! This looks like a bot").wait_for()
+        assert not page.locator("#request-trace").is_visible()
+        page.get_by_text("Under the hood").click()
         page.locator(".trace-entry").filter(has_text="[backend/policy]").wait_for()
 
         page.get_by_role("link", name="Sign in").click()

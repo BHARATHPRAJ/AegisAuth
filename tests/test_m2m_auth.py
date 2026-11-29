@@ -202,4 +202,22 @@ def test_machine_route_limits_ip_before_verifying_token() -> None:
 
     assert response.status_code == 429
     assert response.headers["retry-after"] == "17"
-    assert blocked_limiter.identities == ["m2m-ip:127.0.0.1"]
+    assert blocked_limiter.identities == ["m2m-ip:testclient"]
+
+
+def test_machine_route_returns_503_when_jwks_is_not_json(signing_key: Any) -> None:
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, text="<html>"))
+    with TestClient(app) as client:
+        app.state.jwt_validator = JWTValidator(
+            httpx.AsyncClient(transport=transport),
+            "https://issuer.example.test/jwks",
+            ISSUER,
+            AUDIENCE,
+        )
+        app.state.rate_limiter = FakeLimiter()
+        response = client.get(
+            "/api/private",
+            headers={"Authorization": f"Bearer {issue_token(signing_key)}"},
+        )
+
+    assert response.status_code == 503

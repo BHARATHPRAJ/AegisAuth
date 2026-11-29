@@ -105,9 +105,11 @@ simulationForm.addEventListener("submit", async (event) => {
     appendTrace(`HTTP ${response.status} ${response.statusText}`, response.ok ? "ok" : "error");
     appendBackendTrace(result.trace);
     if (!response.ok) throw new Error(`Simulation failed with HTTP ${response.status}.`);
+    const policyStatus = result.trace?.find((item) => item.stage === "policy")?.status;
+    const blocked = policyStatus === "blocked";
+    showVerdict(result, blocked);
     document.querySelector("#simulation-score").innerHTML = `${result.score}<span>/100</span>`;
-    document.querySelector("#simulation-level").textContent = `${result.level[0].toUpperCase()}${result.level.slice(1)} risk`;
-    document.querySelector("#result-heading").textContent = result.decision;
+    document.querySelector("#simulation-level").textContent = `Policy decision: ${result.decision}`;
     document.querySelector("#risk-fill").style.width = `${result.score}%`;
     document.querySelector(".risk-track").setAttribute("aria-valuenow", result.score);
     document.querySelector("#simulation-reasons").replaceChildren(
@@ -117,17 +119,73 @@ simulationForm.addEventListener("submit", async (event) => {
         return item;
       }),
     );
-    const policyStatus = result.trace?.find((item) => item.stage === "policy")?.status;
-    const blocked = policyStatus === "blocked";
     finishTrace(blocked ? "blocked" : "complete", blocked ? "Blocked" : "Complete");
   } catch (error) {
     appendTrace(error instanceof Error ? error.message : "Simulation request failed.", "error");
     finishTrace("error", "Failed");
-    document.querySelector("#result-heading").textContent = "Simulation unavailable";
+    document.querySelector("#verdict-emoji").textContent = "⚠️";
+    document.querySelector("#result-heading").textContent = "Couldn't check this visitor";
+    document.querySelector("#result-heading").dataset.level = "error";
+    document.querySelector("#verdict-summary").textContent = "Something went wrong. Wait a moment and try again.";
   } finally {
     button.disabled = false;
   }
 });
+
+const verdicts = {
+  high: {
+    emoji: "🤖",
+    heading: "Caught! This looks like a bot",
+    summary: "Too many bot-like clues. A real website would stop this sign-in.",
+  },
+  review: {
+    emoji: "🤔",
+    heading: "A little suspicious",
+    summary: "Some clues look automated, but not enough to block. A real site might ask for an extra check.",
+  },
+  low: {
+    emoji: "🙂",
+    heading: "Looks like a real person",
+    summary: "Nothing unusual here. This visitor would be let in.",
+  },
+};
+
+function showVerdict(result, blocked) {
+  const verdict = verdicts[blocked ? "high" : result.level] ?? verdicts.low;
+  const heading = document.querySelector("#result-heading");
+  document.querySelector("#verdict-emoji").textContent = verdict.emoji;
+  heading.textContent = verdict.heading;
+  heading.dataset.level = blocked ? "high" : result.level;
+  const caughtByTrap = result.trace?.some((item) => item.stage === "honeypot" && item.status === "blocked");
+  document.querySelector("#verdict-summary").textContent = caughtByTrap
+    ? "It filled in a hidden box that only bots can see. That's an instant giveaway."
+    : verdict.summary;
+}
+
+function countSentence(count, singular, plural) {
+  return count === 1 ? singular : plural.replace("{n}", String(count));
+}
+
+function describeTotals(blockedCount, simulatedCount) {
+  if (typeof blockedCount === "number") {
+    document.querySelector("#blocked-sentence").textContent = blockedCount === 0
+      ? "No real sign-ins have been blocked yet."
+      : countSentence(
+        blockedCount,
+        "1 real sign-in has been blocked so far because it behaved like a bot.",
+        "{n} real sign-ins have been blocked so far because they behaved like bots.",
+      );
+  }
+  if (typeof simulatedCount === "number") {
+    document.querySelector("#simulated-sentence").textContent = simulatedCount === 0
+      ? "No pretend visitors yet. Send a crowd from the Try it section."
+      : countSentence(
+        simulatedCount,
+        "1 pretend visitor has been tested. It doesn't count as real.",
+        "{n} pretend visitors have been tested. They don't count as real.",
+      );
+  }
+}
 
 function drawChart(history, simulated = false) {
   const prefix = simulated ? "#simulation-chart-" : "#chart-";
@@ -192,11 +250,11 @@ function drawChart(history, simulated = false) {
     if (history[index].count > 0) {
       const point = create("circle", { cx: x, cy: y, r: 3.5 });
       const hour = new Date(history[index].timestamp * 1000).toLocaleString();
-      point.append(create("title", {}, `${hour}: ${history[index].count} blocked`));
+      point.append(create("title", {}, `${hour}: ${history[index].count} ${simulated ? "tested" : "blocked"}`));
       points.append(point);
     }
   });
-  const chartLabel = simulated ? "Simulated requests" : "Blocked bot attempts";
+  const chartLabel = simulated ? "Pretend visitors" : "Blocked sign-ins";
   chartElement.setAttribute("aria-label", `${chartLabel} by hour. Total in the chart: ${values.reduce((sum, value) => sum + value, 0)}.`);
   statusElement.textContent = "Updated just now";
 }
@@ -205,6 +263,7 @@ function showUnavailable() {
   metric.textContent = "Unavailable";
   metric.classList.add("activity-unavailable");
   chartStatus.textContent = "Activity unavailable";
+  document.querySelector("#blocked-sentence").textContent = "Totals can't be loaded right now.";
 }
 
 async function refreshDashboard() {
@@ -232,6 +291,7 @@ async function refreshDashboard() {
     }
     metric.textContent = String(totalResult.blocked_bot_attempts);
     metric.classList.remove("activity-unavailable");
+    describeTotals(totalResult.blocked_bot_attempts, simulationTotalResult.simulated_requests);
     drawChart(result.history);
     drawChart(result.simulation_history, true);
   } catch {
@@ -240,6 +300,8 @@ async function refreshDashboard() {
     requestInFlight = false;
   }
 }
+
+const profileNames = { human: "Real person", headless: "Bot script", form_filler: "Auto form-filler", custom: "My own mix" };
 
 function renderBatchResults(results) {
   const list = document.querySelector("#batch-results");
@@ -254,7 +316,7 @@ function renderBatchResults(results) {
 
     const profile = document.createElement("span");
     profile.className = "batch-result-profile";
-    profile.textContent = result.profile.replaceAll("_", " ");
+    profile.textContent = profileNames[result.profile] ?? result.profile.replaceAll("_", " ");
 
     const score = document.createElement("span");
     score.className = "batch-result-score";
@@ -262,7 +324,7 @@ function renderBatchResults(results) {
 
     const state = document.createElement("span");
     state.className = `batch-result-state${result.blocked ? " blocked" : ""}`;
-    state.textContent = result.blocked ? "Blocked" : "Allowed";
+    state.textContent = result.blocked ? "🤖 Caught" : "🙂 Let in";
 
     const signals = document.createElement("span");
     signals.className = "batch-result-signals";
@@ -281,7 +343,7 @@ batchForm.addEventListener("submit", async (event) => {
   const profile = batchForm.elements.namedItem("profile").value;
   const count = Number(batchForm.elements.namedItem("count").value);
   submitButton.disabled = true;
-  status.textContent = "Firing simulated requests…";
+  status.textContent = "Sending pretend visitors…";
   resultsList.replaceChildren();
   beginTrace("/api/simulate/batch", `Submitting profile=${profile}, requests=${count}.`);
   try {
@@ -297,8 +359,8 @@ batchForm.addEventListener("submit", async (event) => {
     const result = await response.json();
     appendTrace(`HTTP ${response.status} ${response.statusText}`, response.ok ? "ok" : "error");
     appendBackendTrace(result.trace);
-    if (!response.ok) throw new Error(response.status === 429 ? "Rate limit reached. Try again shortly." : `Batch failed with HTTP ${response.status}.`);
-    status.textContent = `Handled ${result.request_count} requests · ${result.blocked_count} blocked · ${result.allowed_count} allowed`;
+    if (!response.ok) throw new Error(response.status === 429 ? "Too many crowds sent recently. Wait a minute and try again." : `Couldn't send the crowd (HTTP ${response.status}).`);
+    status.textContent = `${result.request_count} visitors checked: ${result.blocked_count} caught as bots, ${result.allowed_count} let in.`;
     renderBatchResults(result.results);
     finishTrace(result.blocked_count > 0 ? "blocked" : "complete", "Complete");
     await refreshDashboard();
@@ -317,6 +379,12 @@ try {
   if (Array.isArray(initialHistory)) drawChart(initialHistory);
   else showUnavailable();
   if (Array.isArray(initialSimulationHistory)) drawChart(initialSimulationHistory, true);
+  const initialBlocked = Number.parseInt(metric.textContent, 10);
+  const initialSimulated = Number.parseInt(document.querySelector("#simulated-requests").textContent, 10);
+  describeTotals(
+    Number.isNaN(initialBlocked) ? null : initialBlocked,
+    Number.isNaN(initialSimulated) ? null : initialSimulated,
+  );
 } catch {
   showUnavailable();
 }

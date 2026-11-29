@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AegisAuth</title>
-  <link rel="stylesheet" href="/static/site.css?v=11">
+  <title>AegisAuth: how websites catch bots</title>
+  <link rel="stylesheet" href="/static/site.css?v=12">
   <script src="/static/login.js?v=3" defer></script>
-  <script src="/static/portal.js?v=7" defer></script>
+  <script src="/static/portal.js?v=8" defer></script>
 </head>
 <body>
   <main class="shell portal-shell">
@@ -15,50 +15,104 @@
         <span class="brand-mark" aria-hidden="true">A</span><span>AegisAuth</span>
       </a>
       <nav class="tab-nav" aria-label="Page sections">
-        <a class="tab-link" href="#panel-sign-in">Sign in</a>
+        <a class="tab-link" href="#panel-simulation">Try it</a>
         <a class="tab-link" href="#panel-dashboard">Dashboard</a>
-        <a class="tab-link" href="#panel-simulation">Risk lab</a>
+        <a class="tab-link" href="#panel-sign-in">Sign in</a>
       </nav>
     </header>
 
-    <section class="portal-view login-view" id="panel-sign-in" aria-labelledby="sign-in-title">
-      <div class="login-panel" aria-labelledby="sign-in-title">
-        <p class="eyebrow">SECURE ACCESS</p>
-        <h1 id="sign-in-title">Sign in to continue</h1>
-        <p class="intro">{% if local_demo_login %}Open a local demo session to explore AegisAuth.{% else %}Use your organization account to access AegisAuth.{% endif %}</p>
-        {% if local_demo_login %}<p class="demo-note">Development demo only. No identity provider is used.</p>{% endif %}
-        <form action="/auth/login" method="post" id="login-form">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-          <div class="honeypot" aria-hidden="true">
-            <label for="website-confirm">Leave this field empty</label>
-            <input id="website-confirm" name="website_confirm" tabindex="-1" autocomplete="off">
-          </div>
-          {% if local_demo_login %}
-          <button class="primary-button" type="submit">Enter local demo</button>
-          {% elif oidc_enabled %}
-          <button class="primary-button" type="submit">Continue with organization</button>
-          {% else %}
-          <button class="primary-button" type="button" disabled>Sign-in provider not configured</button>
-          {% endif %}
-        </form>
-        <p class="fine-print">Protected by AegisAuth</p>
+    <section class="hero" aria-labelledby="hero-title">
+      <p class="eyebrow">BOT DETECTION DEMO</p>
+      <h1 id="hero-title">Can a website tell you're a real person?</h1>
+      <p class="hero-lead">Bots pretend to be people so they can break into accounts. This demo shows the clues websites look for to catch them, and lets you play the bot.</p>
+      <div class="hero-actions">
+        <a class="primary-button hero-button" href="#panel-simulation">Try being a bot →</a>
+        <a class="secondary-button hero-button" href="#panel-dashboard">See what's been caught</a>
       </div>
+      <ol class="hero-steps">
+        <li><span aria-hidden="true">🕵️</span><div><strong>Watch for clues</strong><small>How fast you type, whether you move the mouse, what your browser reports.</small></div></li>
+        <li><span aria-hidden="true">⚖️</span><div><strong>Add up the suspicion</strong><small>One clue proves nothing. Several together look like a bot.</small></div></li>
+        <li><span aria-hidden="true">🚦</span><div><strong>Decide</strong><small>Let real people in. Stop the bots before they reach the password page.</small></div></li>
+      </ol>
+    </section>
+
+    <section class="portal-view simulation-view" id="panel-simulation" aria-labelledby="simulation-title">
+      <div class="simulation-heading">
+        <p class="eyebrow">TRY IT YOURSELF</p>
+        <h1 id="simulation-title">Pretend to be a visitor</h1>
+        <p class="intro">Pick who you want to be, or switch the clues on and off yourself, then press <strong>Check this visitor</strong>. Nothing here affects real sign-ins.</p>
+      </div>
+      <div class="scenario-controls" role="group" aria-label="Choose a visitor">
+        <button class="scenario-button active" type="button" data-scenario="human"><span aria-hidden="true">🙂 </span>Real person</button>
+        <button class="scenario-button" type="button" data-scenario="headless"><span aria-hidden="true">🤖 </span>Bot script</button>
+        <button class="scenario-button" type="button" data-scenario="form-filler"><span aria-hidden="true">📝 </span>Auto form-filler</button>
+        <button class="scenario-button" type="button" data-scenario="custom"><span aria-hidden="true">🎛️ </span>My own mix</button>
+      </div>
+      <div class="simulation-grid">
+        <form class="signal-form" id="simulation-form">
+          <p class="signal-form-title">Clues this visitor gives off</p>
+          <label class="signal-toggle" title="Technical name: WebDriver automation flag"><span><strong>Browser is being driven by a program</strong><small>Automation tools usually announce themselves.</small></span><input type="checkbox" name="webdriver"></label>
+          <label class="signal-toggle" title="Technical name: submission under 100 ms"><span><strong>Filled the form in a blink</strong><small>Faster than any person could type.</small></span><input type="checkbox" name="fast_submit"></label>
+          <label class="signal-toggle" title="Technical name: no pointer, keyboard, or input events"><span><strong>Never touched the mouse or keyboard</strong><small>Weak clue: password managers do this too.</small></span><input type="checkbox" name="no_interaction"></label>
+          <label class="signal-toggle" title="Technical name: empty navigator.plugins list"><span><strong>Browser looks oddly bare</strong><small>Real browsers usually report a few built-in add-ons.</small></span><input type="checkbox" name="no_plugins"></label>
+          <label class="signal-toggle" title="Technical name: viewport outside expected bounds"><span><strong>Impossible screen size</strong><small>Tiny or huge windows no real device uses.</small></span><input type="checkbox" name="unusual_viewport"></label>
+          <label class="signal-toggle" title="Technical name: honeypot field"><span><strong>Filled in a hidden trap</strong><small>An invisible box only bots can see. Filling it is an instant giveaway.</small></span><input type="checkbox" name="honeypot_filled"></label>
+          <button class="primary-button simulate-button" type="submit">Check this visitor</button>
+        </form>
+        <section class="simulation-result" aria-live="polite" aria-labelledby="result-heading">
+          <p class="verdict-emoji" id="verdict-emoji" aria-hidden="true">👋</p>
+          <h2 id="result-heading" data-level="idle">Ready when you are</h2>
+          <p class="verdict-summary" id="verdict-summary">Pick a visitor above, then press Check this visitor.</p>
+          <div class="result-topline"><p class="activity-label">SUSPICION SCORE</p><p class="risk-number" id="simulation-score">0<span>/100</span></p></div>
+          <div class="risk-track" role="progressbar" aria-label="Suspicion score" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="risk-fill"></span></div>
+          <p class="risk-level" id="simulation-level">50 or more gets blocked</p>
+          <p class="activity-label reasons-label">WHY</p>
+          <ul class="signal-reasons" id="simulation-reasons"><li>Nothing checked yet.</li></ul>
+          <p class="simulation-disclaimer">This is an educated guess, not proof. Real people can look odd, and clever bots can look normal.</p>
+        </section>
+      </div>
+      <section class="batch-panel" aria-labelledby="batch-title">
+        <div class="batch-heading">
+          <div>
+            <h2 id="batch-title">Send a crowd of visitors</h2>
+            <p>Send a group of pretend visitors at once and see who gets caught.</p>
+          </div>
+        </div>
+        <form class="batch-controls" id="batch-form">
+          <label>Who's in the crowd
+            <select name="profile">
+              <option value="random">A random mix</option>
+              <option value="headless">Only bot scripts</option>
+              <option value="form_filler">Only auto form-fillers</option>
+              <option value="human">Only real people</option>
+              <option value="custom">My own mix (clues above)</option>
+            </select>
+          </label>
+          <label>How many
+            <input name="count" type="number" min="3" max="25" value="10" required>
+          </label>
+          <button class="primary-button batch-button" type="submit">Send the crowd</button>
+        </form>
+        <p class="batch-status" id="batch-status" aria-live="polite">No crowd sent yet</p>
+        <ul class="batch-results" id="batch-results" aria-live="polite"></ul>
+      </section>
     </section>
 
     <section class="portal-view dashboard-view" id="panel-dashboard" aria-labelledby="dashboard-title">
       <div class="dashboard-heading">
         <div>
-          <p class="eyebrow">LIVE SECURITY</p>
+          <p class="eyebrow">WHAT'S BEEN CAUGHT</p>
           <h1 id="dashboard-title">Bot protection</h1>
+          <p class="intro dashboard-intro">Live totals from this site. Real sign-ins and pretend visitors are counted separately.</p>
         </div>
-        <span class="live-indicator"><span aria-hidden="true"></span>Live</span>
+        <span class="live-indicator"><span aria-hidden="true"></span>Updating live</span>
       </div>
       <div class="dashboard-grid">
       <div class="dashboard-metrics" aria-live="polite">
         <div class="dashboard-metric">
           <div>
-            <p class="activity-label">REAL SIGN-IN ATTEMPTS BLOCKED</p>
-            <p class="activity-caption">Rejected by policy; simulation traffic excluded</p>
+            <p class="activity-label">REAL SIGN-INS BLOCKED</p>
+            <p class="activity-caption" id="blocked-sentence">Real attempts to sign in that behaved like bots.</p>
           </div>
           {% if blocked_bot_attempts is none %}
           <p class="activity-value activity-unavailable" id="blocked-bot-attempts">Unavailable</p>
@@ -68,8 +122,8 @@
         </div>
         <div class="dashboard-metric simulation-metric">
           <div>
-            <p class="activity-label">SIMULATED REQUESTS</p>
-            <p class="activity-caption">Lab traffic, separate from real blocks</p>
+            <p class="activity-label">PRETEND VISITORS TESTED</p>
+            <p class="activity-caption" id="simulated-sentence">Visitors sent from the Try it section. These never count as real.</p>
           </div>
           {% if simulated_requests is none %}
           <p class="activity-value activity-unavailable" id="simulated-requests">Unavailable</p>
@@ -81,14 +135,14 @@
       <section class="chart-section" aria-labelledby="chart-title">
         <div class="chart-heading">
           <div>
-            <h2 id="chart-title">Blocked attempts</h2>
-            <p>Hourly activity · last 24 hours</p>
+            <h2 id="chart-title">Blocked sign-ins</h2>
+            <p>Hour by hour · last 24 hours</p>
           </div>
           <span class="chart-key"><span aria-hidden="true"></span>Blocked</span>
         </div>
         <div class="chart-frame">
-          <svg id="attempts-chart" class="attempts-chart" viewBox="0 0 720 250" role="img" aria-label="Blocked bot attempts by hour over the last 24 hours">
-            <title>Blocked bot attempts by hour over the last 24 hours</title>
+          <svg id="attempts-chart" class="attempts-chart" viewBox="0 0 720 250" role="img" aria-label="Blocked sign-ins by hour over the last 24 hours">
+            <title>Blocked sign-ins by hour over the last 24 hours</title>
             <g class="chart-grid" id="chart-grid"></g>
             <path class="chart-area" id="chart-area"></path>
             <path class="chart-line" id="chart-line"></path>
@@ -101,14 +155,14 @@
       <section class="chart-section simulation-chart-section" aria-labelledby="simulation-chart-title">
         <div class="chart-heading">
           <div>
-            <h2 id="simulation-chart-title">Simulation traffic</h2>
-            <p>Hourly requests fired · last 24 hours</p>
+            <h2 id="simulation-chart-title">Pretend visitors</h2>
+            <p>Hour by hour · last 24 hours</p>
           </div>
-          <span class="chart-key simulation-chart-key"><span aria-hidden="true"></span>Simulated</span>
+          <span class="chart-key simulation-chart-key"><span aria-hidden="true"></span>Tested</span>
         </div>
         <div class="chart-frame">
-          <svg id="simulation-chart" class="attempts-chart" viewBox="0 0 720 250" role="img" aria-label="Simulated requests by hour over the last 24 hours">
-            <title>Simulated requests by hour over the last 24 hours</title>
+          <svg id="simulation-chart" class="attempts-chart" viewBox="0 0 720 250" role="img" aria-label="Pretend visitors by hour over the last 24 hours">
+            <title>Pretend visitors by hour over the last 24 hours</title>
             <g class="chart-grid" id="simulation-chart-grid"></g>
             <path class="chart-area simulation-chart-area" id="simulation-chart-area"></path>
             <path class="chart-line simulation-chart-line" id="simulation-chart-line"></path>
@@ -121,44 +175,37 @@
       </div>
     </section>
 
-    <section class="portal-view simulation-view" id="panel-simulation" aria-labelledby="simulation-title">
-      <div class="simulation-heading">
-        <div>
-          <p class="eyebrow">INTERACTIVE RISK LAB</p>
-          <h1 id="simulation-title">Test a browser request</h1>
-          <p class="intro">Change signals and see how the policy responds. Simulations never affect live metrics.</p>
-        </div>
-      </div>
-      <div class="scenario-controls" role="group" aria-label="Example scenarios">
-        <button class="scenario-button active" type="button" data-scenario="human">Typical browser</button>
-        <button class="scenario-button" type="button" data-scenario="headless">Headless script</button>
-        <button class="scenario-button" type="button" data-scenario="form-filler">Form filler</button>
-        <button class="scenario-button" type="button" data-scenario="custom">Custom</button>
-      </div>
-      <div class="simulation-grid">
-        <form class="signal-form" id="simulation-form">
-          <label class="signal-toggle"><span><strong>Automation flag</strong><small>Browser reports WebDriver</small></span><input type="checkbox" name="webdriver"></label>
-          <label class="signal-toggle"><span><strong>Fast submission</strong><small>Under 100 ms</small></span><input type="checkbox" name="fast_submit"></label>
-          <label class="signal-toggle"><span><strong>No interaction</strong><small>No pointer or keyboard input</small></span><input type="checkbox" name="no_interaction"></label>
-          <label class="signal-toggle"><span><strong>Empty plugin list</strong><small>Zero browser plugins reported</small></span><input type="checkbox" name="no_plugins"></label>
-          <label class="signal-toggle"><span><strong>Unusual viewport</strong><small>Outside typical screen bounds</small></span><input type="checkbox" name="unusual_viewport"></label>
-          <label class="signal-toggle"><span><strong>Honeypot field filled</strong><small>Hidden trap field contains a value</small></span><input type="checkbox" name="honeypot_filled"></label>
-          <button class="primary-button simulate-button" type="submit">Evaluate scenario</button>
+    <section class="portal-view login-view" id="panel-sign-in" aria-labelledby="sign-in-title">
+      <div class="login-panel" aria-labelledby="sign-in-title">
+        <p class="eyebrow">TRY A REAL SIGN-IN</p>
+        <h1 id="sign-in-title">Sign in to continue</h1>
+        <p class="intro">Behind the scenes, this page quietly checks whether you act like a person before it lets you through. You won't notice a thing.</p>
+        {% if local_demo_login %}<p class="demo-note">Development demo only. No account or password needed.</p>{% endif %}
+        <form action="/auth/login" method="post" id="login-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <div class="honeypot" aria-hidden="true">
+            <label for="website-confirm">Leave this field empty</label>
+            <input id="website-confirm" name="website_confirm" tabindex="-1" autocomplete="off">
+          </div>
+          {% if local_demo_login %}
+          <button class="primary-button" type="submit">Enter local demo</button>
+          {% elif oidc_enabled %}
+          <button class="primary-button" type="submit">Continue with organization</button>
+          {% else %}
+          <button class="primary-button" type="button" disabled>Sign-in is not set up on this site</button>
+          {% endif %}
         </form>
-        <section class="simulation-result" aria-live="polite" aria-labelledby="result-heading">
-          <div class="result-topline"><p class="activity-label">RISK SCORE</p><p class="risk-number" id="simulation-score">0<span>/100</span></p></div>
-          <div class="risk-track" role="progressbar" aria-label="Browser risk score" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="risk-fill"></span></div>
-          <p class="risk-level" id="simulation-level">Low risk</p>
-          <h2 id="result-heading">Allow this browser request</h2>
-          <ul class="signal-reasons" id="simulation-reasons"><li>No configured risk signals were detected.</li></ul>
-          <p class="simulation-disclaimer">A score is a heuristic, not proof of identity. Authorized machine clients use a separate token-based flow.</p>
-        </section>
+        <p class="fine-print">{% if oidc_enabled %}You'll enter your password on your organization's own sign-in page, never here.{% else %}Protected by AegisAuth{% endif %}</p>
       </div>
+    </section>
+
+    <details class="under-the-hood" id="under-the-hood">
+      <summary><span>Under the hood</span><small>Technical details for developers</small></summary>
       <section class="trace-panel" aria-labelledby="request-trace-title">
         <div class="trace-heading">
           <div>
             <h2 id="request-trace-title">Request trace</h2>
-            <p>Client events and backend processing steps</p>
+            <p>Client events and backend processing steps for the last check</p>
           </div>
           <span class="trace-status" id="trace-status" data-state="idle">Idle</span>
         </div>
@@ -175,13 +222,13 @@
           <article class="flow-lane" aria-labelledby="browser-flow-title">
             <h3 id="browser-flow-title">Browser sign-in</h3>
             <ol class="flow-steps">
-              <li><span class="flow-index">1</span><div><strong>Submit sign-in form</strong><small>Collect browser telemetry</small></div></li>
+              <li><span class="flow-index">1</span><div><strong>Submit sign-in form</strong><small>Collect browser telemetry (single-use, 10-minute lifetime)</small></div></li>
               <li><span class="flow-index">2</span><div><strong>Check honeypot</strong><small>Filled field is rejected immediately</small></div></li>
               <li><span class="flow-index">3</span><div><strong>Score browser signals</strong><small>Combine signals; do not treat one as proof</small></div></li>
             </ol>
             <div class="flow-outcomes">
-              <div class="flow-outcome blocked"><span>High risk or trap filled</span><strong>Block · 403 · save event</strong></div>
-              <div class="flow-outcome"><span>Low risk</span><strong>Continue to OIDC</strong></div>
+              <div class="flow-outcome blocked"><span>High risk, trap filled, or no telemetry</span><strong>Block · 403 · save event</strong></div>
+              <div class="flow-outcome"><span>Low risk</span><strong>Continue to OIDC (PKCE S256)</strong></div>
             </div>
           </article>
           <article class="flow-lane" aria-labelledby="machine-flow-title">
@@ -198,33 +245,8 @@
           </article>
         </div>
       </section>
-      <section class="batch-panel" aria-labelledby="batch-title">
-        <div class="batch-heading">
-          <div>
-            <h2 id="batch-title">Fire a request batch</h2>
-            <p>Send a randomized group of requests and inspect each decision.</p>
-          </div>
-        </div>
-        <form class="batch-controls" id="batch-form">
-          <label>Profile
-            <select name="profile">
-              <option value="random">Random mix</option>
-              <option value="headless">Headless script</option>
-              <option value="form_filler">Form filler</option>
-              <option value="human">Typical browser</option>
-              <option value="custom">Current custom signals</option>
-            </select>
-          </label>
-          <label>Requests
-            <input name="count" type="number" min="3" max="25" value="10" required>
-          </label>
-          <button class="primary-button batch-button" type="submit">Run batch</button>
-        </form>
-        <p class="batch-status" id="batch-status" aria-live="polite">No batch run yet</p>
-        <ul class="batch-results" id="batch-results" aria-live="polite"></ul>
-      </section>
-    </section>
-    <footer>Identity-aware access for people and services</footer>
+    </details>
+    <footer>An educational demo of how websites tell people from bots. It is a teaching tool, not a certified security product.</footer>
   </main>
   <script id="initial-history" type="application/json">{{ history | tojson }}</script>
   <script id="initial-simulation-history" type="application/json">{{ simulation_history | tojson }}</script>

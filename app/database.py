@@ -1,13 +1,18 @@
 from collections import Counter
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from time import time
 
 from sqlalchemy import CheckConstraint, DateTime, Integer, String, delete, func, select
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 _HOUR_SECONDS = 60 * 60
+
+REAL_BLOCK_EVENT_TYPES = ("honeypot", "risk_score", "missing_telemetry")
+SIMULATION_EVENT_TYPES = ("simulation_blocked", "simulation_allowed")
+LOGIN_SUCCESS_EVENT = "login_success"
 
 
 class Base(DeclarativeBase):
@@ -17,7 +22,9 @@ class Base(DeclarativeBase):
 class SecurityEvent(Base):
     __tablename__ = "security_events"
     __table_args__ = (
-        CheckConstraint("risk_score >= 0 AND risk_score <= 100", name="ck_security_events_risk_score"),
+        CheckConstraint(
+            "risk_score >= 0 AND risk_score <= 100", name="ck_security_events_risk_score"
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -30,10 +37,20 @@ class SecurityEvent(Base):
 
 def async_database_url(url: str) -> str:
     if url.startswith("postgres://"):
-        return url.replace("postgres://", "postgresql+asyncpg://", 1)
-    if url.startswith("postgresql://"):
-        return url.replace("postgresql://", "postgresql+asyncpg://", 1)
-    return url
+        url = url.replace("postgres://", "postgresql+asyncpg://", 1)
+    elif url.startswith("postgresql://"):
+        url = url.replace("postgresql://", "postgresql+asyncpg://", 1)
+    if not url.startswith("postgresql+asyncpg://"):
+        return url
+
+    # Hosted Postgres URLs (e.g. Neon on Vercel) use libpq query options asyncpg rejects.
+    parsed = make_url(url)
+    query = dict(parsed.query)
+    query.pop("channel_binding", None)
+    sslmode = query.pop("sslmode", None)
+    if sslmode and "ssl" not in query:
+        query["ssl"] = sslmode
+    return parsed.set(query=query).render_as_string(hide_password=False)
 
 
 class Database:
@@ -57,7 +74,7 @@ class SecurityEventStore:
     def __init__(self, sessions: async_sessionmaker) -> None:
         self.sessions = sessions
 
-    async def record_blocked_attempt(
+    async def record_event(
         self,
         event_type: str,
         risk_score: int,
@@ -99,11 +116,12 @@ class SecurityEventStore:
             )
             await session.commit()
 
-    async def purge_before(self, cutoff: datetime) -> int:
+    async def purge_before(self, cutoff: datetime, event_types: Sequence[str] | None = None) -> int:
+        statement = delete(SecurityEvent).where(SecurityEvent.created_at < cutoff)
+        if event_types is not None:
+            statement = statement.where(SecurityEvent.event_type.in_(event_types))
         async with self.sessions() as session:
-            result = await session.execute(
-                delete(SecurityEvent).where(SecurityEvent.created_at < cutoff)
-            )
+            result = await session.execute(statement)
             await session.commit()
             return int(result.rowcount or 0)
 
@@ -139,3 +157,14 @@ class SecurityEventStore:
             {"timestamp": hour * _HOUR_SECONDS, "count": counts[hour]}
             for hour in range(first_hour, current_hour + 1)
         ]
+
+
+async def purge_expired_events(
+    store: SecurityEventStore, retention_days: int, simulation_retention_days: int
+) -> int:
+    now = datetime.now(UTC)
+    removed = await store.purge_before(now - timedelta(days=retention_days))
+    removed += await store.purge_before(
+        now - timedelta(days=simulation_retention_days), event_types=SIMULATION_EVENT_TYPES
+    )
+    return removed

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Welcome | AegisAuth</title>
-  <link rel="stylesheet" href="/static/site.css?v=10">
+  <link rel="stylesheet" href="/static/site.css?v=12">
 </head>
 <body>
   <main class="shell">
@@ -12,13 +12,13 @@
     <section class="welcome-panel" aria-labelledby="page-title">
       <p class="eyebrow">SIGNED IN</p>
       <h1 id="page-title">Welcome, {{ user.name }}</h1>
-      <p class="intro">Your AegisAuth session is active.</p>
+      <p class="intro">You passed the bot check and you're signed in. You'll be signed out automatically after an hour.</p>
       <form action="/auth/logout" method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <button class="secondary-button" type="submit">Sign out</button>
       </form>
     </section>
-    <footer>Identity-aware access for people and services</footer>
+    <footer>An educational demo of how websites tell people from bots.</footer>
   </main>
 </body>
 </html>

@@ -10,12 +10,17 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from redis.exceptions import RedisError
 
 from app.rate_limit import SlidingWindowRateLimiter
+from app.web_security import client_ip
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
 
 class InvalidAccessToken(Exception):
     pass
+
+
+class JWKSUnavailable(Exception):
+    """The issuer's key set could not be fetched or parsed; not the caller's fault."""
 
 
 @dataclass(frozen=True)
@@ -45,33 +50,39 @@ class JWTValidator:
         self._next_unknown_kid_refresh_at = 0.0
         self._jwks_lock = asyncio.Lock()
 
+    async def _refresh_jwks(self) -> list[dict[str, Any]]:
+        response = await self.http_client.get(self.jwks_url)
+        response.raise_for_status()
+        try:
+            jwks = response.json()
+        except ValueError as exc:
+            raise JWKSUnavailable("JWKS response is not JSON") from exc
+        if not isinstance(jwks, dict) or not isinstance(jwks.get("keys"), list):
+            raise JWKSUnavailable("JWKS response has no key list")
+        self._jwks = jwks
+        self._jwks_expires_at = monotonic() + self.cache_seconds
+        return jwks["keys"]
+
     async def _get_key(self, kid: str) -> Any:
         async with self._jwks_lock:
             refreshed = False
             if self._jwks is None or monotonic() >= self._jwks_expires_at:
-                response = await self.http_client.get(self.jwks_url)
-                response.raise_for_status()
-                self._jwks = response.json()
-                self._jwks_expires_at = monotonic() + self.cache_seconds
+                await self._refresh_jwks()
                 refreshed = True
 
-            keys = self._jwks.get("keys", [])
+            keys = self._jwks["keys"]
             key = next((item for item in keys if item.get("kid") == kid), None)
             if key is None:
-                now = monotonic()
-                if not refreshed and now >= self._next_unknown_kid_refresh_at:
-                    response = await self.http_client.get(self.jwks_url)
-                    response.raise_for_status()
-                    self._jwks = response.json()
-                    self._jwks_expires_at = monotonic() + self.cache_seconds
-                    keys = self._jwks.get("keys", [])
+                if not refreshed and monotonic() >= self._next_unknown_kid_refresh_at:
+                    keys = await self._refresh_jwks()
                     key = next((item for item in keys if item.get("kid") == kid), None)
-                self._next_unknown_kid_refresh_at = (
-                    monotonic() + self.unknown_kid_refresh_seconds
-                )
+                self._next_unknown_kid_refresh_at = monotonic() + self.unknown_kid_refresh_seconds
             if key is None:
                 raise InvalidAccessToken("Unknown signing key")
-            return jwt.PyJWK.from_dict(key, algorithm="RS256").key
+            try:
+                return jwt.PyJWK.from_dict(key, algorithm="RS256").key
+            except jwt.PyJWTError as exc:
+                raise JWKSUnavailable("Issuer published an unusable signing key") from exc
 
     async def validate(self, encoded_token: str) -> dict[str, Any]:
         try:
@@ -87,7 +98,7 @@ class JWTValidator:
                 issuer=self.issuer,
                 options={"require": ["exp", "iss", "aud", "sub"]},
             )
-        except InvalidAccessToken:
+        except (InvalidAccessToken, JWKSUnavailable):
             raise
         except (jwt.PyJWTError, KeyError, TypeError, ValueError) as exc:
             raise InvalidAccessToken("Invalid access token") from exc
@@ -116,13 +127,10 @@ async def require_machine_client(
         )
 
     if ip_limiter is not None:
-        client_ip = request.client.host if request.client else "unknown"
         try:
-            ip_result = await ip_limiter.check(f"m2m-ip:{client_ip}")
+            ip_result = await ip_limiter.check(f"m2m-ip:{client_ip(request)}")
         except RedisError as exc:
-            raise HTTPException(
-                status_code=503, detail="Rate-limit service unavailable"
-            ) from exc
+            raise HTTPException(status_code=503, detail="Rate-limit service unavailable") from exc
         if not ip_result.allowed:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -138,7 +146,7 @@ async def require_machine_client(
             detail="Invalid access token",
             headers={"WWW-Authenticate": 'Bearer error="invalid_token"'},
         ) from exc
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, JWKSUnavailable) as exc:
         raise HTTPException(status_code=503, detail="Token verification unavailable") from exc
 
     scope_claim = claims.get("scope", "")

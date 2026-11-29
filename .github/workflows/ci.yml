@@ -5,31 +5,37 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v6
         with:
-          python-version: "3.11"
-          cache: pip
-      - run: python -m pip install --upgrade pip
-      - run: python -m pip install -e ".[dev]"
+          enable-cache: true
+      - name: Install locked dependencies
+        run: uv sync --locked --extra dev
+      - name: Audit dependencies for known vulnerabilities
+        run: |
+          uv export --locked --no-emit-project --format requirements-txt -o /tmp/requirements.txt
+          uvx pip-audit --disable-pip --require-hashes -r /tmp/requirements.txt
       - name: Verify database migrations
         env:
           DATABASE_URL: sqlite+aiosqlite:///./migration-ci.db
-        run: alembic upgrade head
-      - run: python -m ruff check .
-      - run: python -m ruff format --check .
-      - run: python -m pytest -q
-      - run: python -m playwright install --with-deps chromium
+        run: uv run alembic upgrade head
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest -q
+      - run: uv run playwright install --with-deps chromium
       - name: Start demo server
         env:
           DEMO_LOGIN_ENABLED: "true"
           SESSION_SECRET: ci-only-session-secret-change-me-before-deploy
         run: |
-          uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/aegisauth.log 2>&1 &
+          uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/aegisauth.log 2>&1 &
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8000/health/ready > /dev/null; then break; fi
             sleep 1
@@ -38,4 +44,24 @@ jobs:
       - name: Run browser journey
         env:
           PLAYWRIGHT_BASE_URL: http://127.0.0.1:8000
-        run: python -m pytest -q tests/e2e
+        run: uv run pytest -q tests/e2e
+      - name: Show server log
+        if: failure()
+        run: cat /tmp/aegisauth.log
+
+  deploy:
+    needs: checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: vercel-production
+      cancel-in-progress: false
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --global vercel@latest
+      # Builds remotely so the Vercel-managed DATABASE_URL is available to `alembic upgrade head`.
+      - run: vercel deploy --prod --yes --token=${{ secrets.VERCEL_TOKEN }}
